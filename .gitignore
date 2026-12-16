@@ -1,3 +1,5 @@
 logs/
 .notified
+.notified.json
+products.txt
 launchd/

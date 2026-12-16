@@ -26,6 +26,7 @@ jobs:
         run: python3 check_stock.py --test-notify
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PRODUCTS: ${{ vars.PRODUCTS }}
 
       - name: Check stock
         id: check
@@ -33,6 +34,7 @@ jobs:
         run: python3 check_stock.py
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PRODUCTS: ${{ vars.PRODUCTS }}
 
       - name: Disable this workflow after notifying
         if: steps.check.outputs.in_stock == 'true'
