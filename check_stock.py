@@ -2,14 +2,18 @@
 """Shopify商品の在庫を確認し、在庫が復活していたら ntfy でスマホに通知する。
 
 環境変数:
-  NTFY_TOPIC   通知先の ntfy トピック名（必須。推測されにくい名前にする）
-  NTFY_SERVER  ntfy サーバー（省略時 https://ntfy.sh）
+  NTFY_TOPIC     通知先の ntfy トピック名（必須。推測されにくい名前にする）
+  NTFY_SERVER    ntfy サーバー（省略時 https://ntfy.sh）
+  NOTIFIED_FLAG  通知済みフラグファイルのパス（Mac/launchd 用。省略時はフラグを使わない）
+                 指定時は、通知後にこのファイルを作成し、以後は確認・通知をスキップする。
+                 監視を再開するときはこのファイルを削除する。
 
 使い方:
   python3 check_stock.py                # 在庫確認（在庫ありなら通知）
   python3 check_stock.py --test-notify  # 在庫に関係なくテスト通知を送る
 """
 
+import datetime
 import json
 import os
 import sys
@@ -21,6 +25,13 @@ VARIANT_ID = 55776521158729
 
 USER_AGENT = "Mozilla/5.0 (stock-watcher)"
 TIMEOUT_SEC = 20
+JST = datetime.timezone(datetime.timedelta(hours=9))
+
+
+def log(message):
+    """日時（JST）付きで1行出力する。"""
+    now = datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S")
+    print(f"{now} {message}", flush=True)
 
 
 def fetch_variant():
@@ -69,23 +80,34 @@ def set_github_output(key, value):
 def main():
     if "--test-notify" in sys.argv:
         notify("テスト通知", "stock-watcher からのテスト通知です。タップで商品ページを開きます。")
-        print("テスト通知を送信しました")
+        log("テスト通知を送信しました")
+        return 0
+
+    notified_flag = os.environ.get("NOTIFIED_FLAG")
+    if notified_flag and os.path.exists(notified_flag):
+        log(f"通知済みのためスキップ（再開するには {notified_flag} を削除）")
         return 0
 
     try:
         variant, product_title = fetch_variant()
     except Exception as e:  # 取得失敗時は通知せずログのみ
-        print(f"::warning::在庫情報の取得に失敗しました: {e}")
+        msg = f"在庫情報の取得に失敗しました: {e}"
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::warning::{msg}", flush=True)  # GitHub の注釈は行頭必須
+        log(f"WARNING {msg}")
         set_github_output("in_stock", "false")
         return 0
 
     available = bool(variant.get("available"))
-    print(f"{product_title} / available={available}")
+    log(f"{product_title} / available={available}")
     set_github_output("in_stock", "true" if available else "false")
 
     if available:
         notify("在庫復活！", f"{product_title} が購入可能になりました。タップで商品ページを開きます。")
-        print("通知を送信しました")
+        log("通知を送信しました")
+        if notified_flag:
+            with open(notified_flag, "w", encoding="utf-8") as f:
+                f.write(datetime.datetime.now(JST).isoformat() + "\n")
     return 0
 
 
