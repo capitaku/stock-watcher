@@ -1,0 +1,42 @@
+name: check-stock
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"  # 5分おき（UTC基準。実際は遅延することがある）
+  workflow_dispatch:        # 手動実行用
+    inputs:
+      test_notify:
+        description: "在庫に関係なくテスト通知を送る"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write  # 通知後に自分自身を無効化するため
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test notify
+        if: github.event_name == 'workflow_dispatch' && inputs.test_notify
+        run: python3 check_stock.py --test-notify
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+
+      - name: Check stock
+        id: check
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.test_notify) }}
+        run: python3 check_stock.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+
+      - name: Disable this workflow after notifying
+        if: steps.check.outputs.in_stock == 'true'
+        run: gh workflow disable check.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
